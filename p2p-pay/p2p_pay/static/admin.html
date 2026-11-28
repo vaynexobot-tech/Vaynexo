@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="uz"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>P2P-Pay admin</title>
+<style>
+:root{--bg:#0f1115;--card:#181b22;--tx:#e8eaf0;--mut:#8b91a1;--br:#2a2f3a;--ac:#4f8cff;--ok:#2fbf71;--bad:#e5484d;--warn:#f5a524}
+@media(prefers-color-scheme:light){:root{--bg:#f4f5f8;--card:#fff;--tx:#14171f;--mut:#667085;--br:#e2e5ec}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--tx);font:15px system-ui,sans-serif}
+header{display:flex;gap:8px;align-items:center;padding:12px 16px;border-bottom:1px solid var(--br);position:sticky;top:0;background:var(--bg);flex-wrap:wrap}
+header b{margin-right:8px}nav{display:flex;gap:6px;flex-wrap:wrap}
+button,input,select{font:inherit;color:inherit;background:var(--card);border:1px solid var(--br);border-radius:8px;padding:8px 12px}
+button{cursor:pointer}button.pri{background:var(--ac);border-color:var(--ac);color:#fff}button.on{border-color:var(--ac);color:var(--ac)}
+button.ok{background:var(--ok);border-color:var(--ok);color:#fff}button.bad{background:var(--bad);border-color:var(--bad);color:#fff}
+main{max-width:1000px;margin:0 auto;padding:16px}.card{background:var(--card);border:1px solid var(--br);border-radius:12px;padding:14px;margin-bottom:12px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}.stat b{display:block;font-size:22px}.stat span,.mut{color:var(--mut);font-size:13px}
+table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:8px 6px;border-bottom:1px solid var(--br);vertical-align:top;font-size:14px}
+.tag{padding:2px 8px;border-radius:99px;font-size:12px;border:1px solid var(--br)}.paid{color:var(--ok)}.rejected,.expired{color:var(--bad)}.checking{color:var(--warn)}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:6px 0}.row input{flex:1;min-width:120px}code{background:var(--bg);padding:2px 6px;border-radius:6px;word-break:break-all}
+.hide{display:none}#toast{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);background:var(--card);border:1px solid var(--br);padding:10px 16px;border-radius:10px}
+.scroll{overflow-x:auto}
+</style></head><body>
+<div id="login" class="card" style="max-width:360px;margin:15vh auto"><h3>P2P-Pay admin</h3>
+<div class="row"><input id="pw" type="password" placeholder="Parol" autofocus></div><button class="pri" onclick="doLogin()">Kirish</button></div>
+<div id="app" class="hide">
+<header><b>💳 P2P-Pay</b><nav id="nav"></nav><span style="flex:1"></span><button onclick="logout()">Chiqish</button></header>
+<main id="main"></main></div><div id="toast" class="hide"></div>
+<script>
+const $=s=>document.querySelector(s);let TOKEN=localStorage.getItem('p2p_token')||'',TAB='dash';
+const TABS={dash:'Bosh',topups:"To'lovlar",incoming:'Kirimlar',cards:'Kartalar',sms:'SMS',tg:'Telegram bank',webhooks:'Webhook',settings:'Sozlamalar'};
+const fmt=n=>String(n).replace(/\B(?=(\d{3})+(?!\d))/g,' ');const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const loc=d=>d?new Date(d).toLocaleString('uz'):'—';
+function toast(m){const t=$('#toast');t.textContent=m;t.classList.remove('hide');setTimeout(()=>t.classList.add('hide'),2600)}
+async function api(path,method='GET',body){const r=await fetch('/admin/api'+path,{method,headers:{'Content-Type':'application/json',Authorization:'Bearer '+TOKEN},body:body?JSON.stringify(body):undefined});
+ if(r.status===401&&path!=='/login'){logout();throw new Error('auth')}
+ const d=await r.json().catch(()=>({}));if(!r.ok){const m=d.message||d.detail||'Xato';toast(m);throw new Error(m)}return d}
+async function doLogin(){try{const d=await api('/login','POST',{password:$('#pw').value});TOKEN=d.token;localStorage.setItem('p2p_token',TOKEN);start()}catch(e){}}
+function logout(){TOKEN='';localStorage.removeItem('p2p_token');$('#app').classList.add('hide');$('#login').classList.remove('hide')}
+function start(){$('#login').classList.add('hide');$('#app').classList.remove('hide');
+ $('#nav').innerHTML=Object.entries(TABS).map(([k,v])=>`<button class="${k===TAB?'on':''}" onclick="go('${k}')">${v}</button>`).join('');render()}
+function go(t){TAB=t;start()}
+async function act(path,body,msg){try{await api(path,'POST',body);toast(msg||'Bajarildi');render()}catch(e){}}
+const R={
+async dash(){const d=await api('/dashboard');const b=d.by_status;
+ return `<div class="grid">${[['Bugun tushdi',fmt(d.paid_today)+" so'm"],['Tekshiruvda',b.checking||0],['Kutilmoqda',b.pending||0],['Biriktirilmagan kirim',d.unmatched],['Yuborilmagan webhook',d.webhook_pending],['Faol kartalar',d.cards]].map(([a,v])=>`<div class="card stat"><span>${a}</span><b>${v}</b></div>`).join('')}</div>
+ ${d.cards?'':'<div class="card">⚠️ Karta qo\'shilmagan — «Kartalar» bo\'limida qo\'shing.</div>'}${d.webhook_url?'':'<div class="card">⚠️ WEBHOOK_URL sozlanmagan — botingiz to\'lov natijasini olmaydi.</div>'}`},
+async topups(){const st=window._st||'';const rows=await api('/topups'+(st?'?status='+st:''));
+ return `<div class="row">${['','checking','pending','paid','rejected','expired','cancelled'].map(s=>`<button class="${s===st?'on':''}" onclick="window._st='${s}';render()">${s||'Hammasi'}</button>`).join('')}</div>
+ <div class="card scroll"><table><tr><th>#</th><th>Foydalanuvchi</th><th>Summa</th><th>Holat</th><th>Vaqt</th><th></th></tr>${rows.map(t=>`<tr><td>${t.id}</td><td>${esc(t.user_id)}</td><td><b>${fmt(t.pay_amount)}</b><br><span class="mut">so'ralgan ${fmt(t.requested_amount)}</span></td>
+ <td><span class="tag ${t.status}">${t.status}</span>${t.reject_reason?`<br><span class="mut">${esc(t.reject_reason)}</span>`:''}</td><td class="mut">${loc(t.created_at)}</td>
+ <td>${['pending','checking','expired','cancelled'].includes(t.status)?`<button class="ok" onclick="if(confirm('#${t.id} ${fmt(t.pay_amount)} so\\'mni tasdiqlaysizmi?'))act('/topups/${t.id}/confirm')">Tasdiq</button>`:''}
+ ${t.status==='checking'?`<button class="bad" onclick="rej(${t.id})">Rad</button>`:''}</td></tr>`).join('')||'<tr><td colspan=6 class="mut">Bo\'sh</td></tr>'}</table></div>`},
+async incoming(){const rows=await api('/incoming');
+ return `<div class="card"><b>Qo'lda kirim qo'shish</b> <span class="mut">(SMS kelmagan bo'lsa — mos so'rov bo'lsa avtomatik biriktiriladi)</span><div class="row"><input id="ma" type="number" placeholder="Summa"><input id="mn" placeholder="Izoh"><button class="pri" onclick="act('/incoming','POST',{amount:+$('#ma').value,note:$('#mn').value})">Qo'shish</button></div></div>
+ <div class="card scroll"><table><tr><th>#</th><th>Summa</th><th>Manba</th><th>Holat</th><th>Matn</th><th></th></tr>${rows.map(i=>`<tr><td>${i.id}</td><td><b>${fmt(i.amount)}</b></td><td>${i.source}</td><td><span class="tag ${i.status==='matched'?'paid':''}">${i.status}</span>${i.topup_id?' → #'+i.topup_id:''}</td><td class="mut">${esc((i.raw||'').slice(0,90))}</td>
+ <td>${i.status==='unmatched'?`<button onclick="asg(${i.id})">Biriktirish</button> <button onclick="act('/incoming/${i.id}/ignore')">Yo'q</button>`:''}</td></tr>`).join('')||'<tr><td colspan=6 class="mut">Bo\'sh</td></tr>'}</table></div>`},
+async cards(){const rows=await api('/cards');
+ return `<div class="card"><b>Karta qo'shish</b><div class="row"><input id="cn" placeholder="8600 1234 5678 9012"><input id="ch" placeholder="Egasi (F.I.Sh.)"><button class="pri" onclick="act('/cards','POST',{number:$('#cn').value,holder:$('#ch').value})">Qo'shish</button></div>
+ <p class="mut">Bir nechta karta bo'lsa — so'rovlar ular orasida taqsimlanadi. Karta qo'shilmasa .env dagi CARD_NUMBER ishlatiladi.</p></div>
+ <div class="card scroll"><table>${rows.map(c=>`<tr><td><code>${esc(c.number)}</code> <span class="tag">${c.kind}</span><br><span class="mut">${esc(c.holder)}</span></td><td>${c.active?'<span class="tag paid">faol</span>':'<span class="tag">o\'chiq</span>'}</td>
+ <td><button onclick="act('/cards/${c.id}/toggle')">${c.active?"O'chirish":'Yoqish'}</button> <button class="bad" onclick="if(confirm('O\\'chirilsinmi?'))del('/cards/${c.id}')">×</button></td></tr>`).join('')||'<tr><td class="mut">Karta yo\'q</td></tr>'}</table></div>`},
+async sms(){const d=await api('/sms-info');
+ return `<div class="card"><b>SMS-yo'naltirgich</b><p class="mut">Telefondagi «SMS Forwarder» (yoki shunga o'xshash) ilovada bank SMS'larini quyidagi manzilga POST qiling. Matn tanasida SMS yuborilsin.</p>
+ <p>${d.configured?'':'⚠️ SMS_SECRET sozlanmagan (.env). '}Manzil:</p><p><code>${esc(d.url)}</code></p><p class="mut">Yoki manzil <code>${esc(d.header_url)}</code> va sarlavha <code>${d.header}: SMS_SECRET</code>.</p></div>`},
+async tg(){const s=await api('/tg');
+ return `<div class="card"><b>Telegram bank botlari</b> — to'liq avtomatik, telefonsiz.
+ <p>Holat: ${s.logged_in?`✅ ulangan (${esc(s.account||'')}) ${s.connected?'· ishlayapti':'· ulanmoqda'}`:'❌ ulanmagan'} ${s.error?`<br><span style="color:var(--bad)">${esc(s.error)}</span>`:''}</p>
+ <p class="mut">Kuzatiladigan botlar: ${s.bots.map(b=>'@'+esc(b)).join(', ')||'—'}. Akkauntingiz shu botlarga (masalan @HUMOcardbot) ulangan va kartangiz bildirishnomasi yoqilgan bo'lishi kerak.</p>
+ ${Object.entries(s.seen).map(([b,v])=>`<div class="mut">@${esc(b)}: oxirgi kirim ${fmt(v.amount)} (${loc(v.at)})</div>`).join('')}</div>
+ ${s.logged_in?`<div class="card"><button class="bad" onclick="if(confirm('Akkaunt uzilsinmi?'))act('/tg/logout')">Akkauntni uzish</button></div>`:`
+ <div class="card"><b>1. API ID / hash</b> <span class="mut">(my.telegram.org → API development tools)</span>${s.api_ready?' ✅':''}<div class="row"><input id="ai" placeholder="API ID"><input id="ah" placeholder="API hash"><button onclick="act('/tg/api','POST',{api_id:$('#ai').value,api_hash:$('#ah').value})">Saqlash</button></div></div>
+ <div class="card"><b>2. Telefon</b><div class="row"><input id="ph" placeholder="+998 90 123 45 67"><button onclick="act('/tg/code','POST',{phone:$('#ph').value},'Kod Telegram\\'ga yuborildi')">Kod yuborish</button></div>
+ <b>3. Kod ${s.login_step==='password'?'/ 2 bosqichli parol':''}</b><div class="row">${s.login_step==='password'?'<input id="pa" type="password" placeholder="Parol">':'<input id="co" placeholder="Telegram kodi">'}<button class="pri" onclick="signin()">Kirish</button></div></div>`}
+ <div class="card"><b>Bank botlari ro'yxati</b><div class="row"><input id="bl" value="${esc(s.bots.join(', '))}"><button onclick="act('/tg/bots','POST',{bots:$('#bl').value.split(',')})">Saqlash</button></div></div>`},
+async webhooks(){const rows=await api('/webhooks');
+ return `<div class="card scroll"><table><tr><th>#</th><th>Hodisa</th><th>Urinish</th><th>Holat</th><th></th></tr>${rows.map(w=>`<tr><td>${w.topup_id}</td><td>${w.event}</td><td>${w.attempts}</td><td>${w.delivered?'<span class="tag paid">yetdi</span>':`<span class="tag rejected">kutmoqda</span><br><span class="mut">${esc(w.error||'')}</span>`}</td><td>${w.delivered?'':`<button onclick="act('/webhooks/${w.id}/retry')">Qayta</button>`}</td></tr>`).join('')||'<tr><td colspan=5 class="mut">Bo\'sh</td></tr>'}</table></div>`},
+async settings(){const rows=await api('/settings');
+ return `<div class="card">${rows.map(r=>`<div class="row"><label style="flex:2">${r.label}<br><span class="mut">${r.min} – ${r.max}</span></label><input type="number" data-k="${r.key}" value="${r.value}"></div>`).join('')}<button class="pri" onclick="saveSet()">Saqlash</button></div>`}};
+async function render(){try{$('#main').innerHTML=await R[TAB]()}catch(e){if(e.message!=='auth')$('#main').innerHTML='<div class="card">Yuklanmadi</div>'}}
+async function del(p){try{await api(p,'DELETE');render()}catch(e){}}
+function rej(id){const r=prompt('Rad etish sababi:','To\'lov kartaga tushmagan');if(r!==null)act('/topups/'+id+'/reject',{reason:r})}
+async function asg(id){const t=prompt('Qaysi to\'lov (#) ga biriktiramiz?');if(t)act('/incoming/'+id+'/assign',{topup_id:+t})}
+async function signin(){try{const d=await api('/tg/signin','POST',{code:$('#co')?.value,password:$('#pa')?.value});toast(d.need_password?'Parolni kiriting':'Ulandi');render()}catch(e){}}
+async function saveSet(){const v={};document.querySelectorAll('[data-k]').forEach(i=>v[i.dataset.k]=+i.value);act('/settings',{values:v},'Saqlandi')}
+$('#pw').addEventListener('keydown',e=>e.key==='Enter'&&doLogin());
+if(TOKEN)start();
+</script></body></html>

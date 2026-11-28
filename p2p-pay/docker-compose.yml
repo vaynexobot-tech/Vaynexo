@@ -1,0 +1,7 @@
+services:
+  p2p-pay:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    ports: ["8080:8080"]   # internetga HTTPS orqali (nginx/Caddy) chiqaring
+    volumes: ["./data:/app/data"]
